@@ -19,7 +19,7 @@ flowchart TB
 
 ## 2. LQR / 悬停附近的状态反馈设计
 
-LQR 控制律参考老师 F570 HAL 工程中的姿态状态反馈实现。状态和输入可写为：
+LQR 控制律参考教师提供的 HAL 工程中的姿态状态反馈实现。状态和输入可写为：
 
 ```text
 x = [alpha_x, alpha_y, alpha_z, omega_x, omega_y, omega_z]^T
