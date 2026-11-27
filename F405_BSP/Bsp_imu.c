@@ -12,6 +12,8 @@
 //加速度计可信区间判断
 #define ACCEL_TRUST_LOW 0.85f
 #define ACCEL_TRUST_HIGH 11.1f
+#define AK09916_SENSITIVITY_UT 0.1495361328125f
+static uint8_t g_ak09916_ready = 0U;
 
 /* Static accel bias from bench sample: X=-262.18, Y=-29.64, Z bias=-26.10 mm/s^2 */
 #define ACCEL_BIAS_X_MPS2  (-0.2590526f)
@@ -63,9 +65,18 @@ uint8_t ICM20948_Init(I2C_HandleTypeDef*hi2c)
 
     I2C_WriteReg(hi2c, ICM20948_DEV, REG_BANK_SEL, REG_VAL_SELECT_BANK_0);//切回Bank0
 
-    //I2C_WriteReg(hi2c, ICM20948_DEV, INT_PIN_CFG, (1 << 1));// 开I2C旁路，暴露AK09916
-    //I2C_WriteReg(hi2c, AK09916_DEV, CNTL2, (1 << 3));// 磁力计：连续模式4，100Hz
-
+        /* Expose the internal AK09916 on I2C and start continuous 100 Hz sampling. */
+    I2C_WriteReg(hi2c, ICM20948_DEV, INT_PIN_CFG, (1U << 1));
+    {
+        uint8_t mag_whoami = 0U;
+        g_ak09916_ready = 0U;
+        if (I2C_ReadReg(hi2c, AK09916_DEV, WIA, &mag_whoami) == HAL_OK &&
+            mag_whoami == 0x09U &&
+            I2C_WriteReg(hi2c, AK09916_DEV, CNTL2, (1U << 3)) == HAL_OK)
+        {
+            g_ak09916_ready = 1U;
+        }
+    }
     return 1;
 }
 
@@ -109,6 +120,16 @@ uint8_t ICM20948_Update(IMU_DATA_T*data,I2C_HandleTypeDef *hi2c)
     data->gyro.x -= 0.01067f;  //注意：这里的gyro已经转换成弧度制了
     data->gyro.y -= 0.00100f;
     data->gyro.z += 0.00167f;
-
+    if (g_ak09916_ready != 0U)
+    {
+        uint8_t mag_buf[8];
+        if (I2C_ReadRegs(hi2c, AK09916_DEV, ST1, mag_buf, sizeof(mag_buf)) == HAL_OK &&
+            (mag_buf[0] & 0x01U) != 0U && (mag_buf[7] & 0x08U) == 0U)
+        {
+            data->magn.x = (int16_t)((uint16_t)mag_buf[2] << 8 | mag_buf[1]) * AK09916_SENSITIVITY_UT;
+            data->magn.y = (int16_t)((uint16_t)mag_buf[4] << 8 | mag_buf[3]) * AK09916_SENSITIVITY_UT;
+            data->magn.z = (int16_t)((uint16_t)mag_buf[6] << 8 | mag_buf[5]) * AK09916_SENSITIVITY_UT;
+        }
+    }
     return 1;
 }

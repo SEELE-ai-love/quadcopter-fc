@@ -19,6 +19,10 @@
 #include "Position_hold.h"
  
 #define CONTROL_RASK_FREQ 200//保持200hz的频率 
+#define FLIGHT_CONTROL_PID 0U
+#define FLIGHT_CONTROL_LQR 1U
+#define FLIGHT_CONTROL_MODE FLIGHT_CONTROL_PID
+#define LQR_OUTPUT_SCALE 10000.0f
 /* Mixer mode: 0 = original mixer path, 1 = user attitude-axis mixer */
 #define FLIGHT_MIXER_MODE 1
 #define STARTUP_GYRO_THRESHOLD 0.02f//gyro的阈值
@@ -967,7 +971,11 @@ else
    *进入姿态角串级PID+高度PID—+yaw修正（包含gyro的方向判断）
  * ============================================================ */ 
 			 Control_PositionHold(&roll_target,&pitch_target);
-			 Attitude_PID_Update(roll_target,pitch_target,yawcontrol); //目标姿态角 
+			 #if FLIGHT_CONTROL_MODE == FLIGHT_CONTROL_PID
+
+			 Attitude_PID_Update(roll_target,pitch_target,yawcontrol);
+
+			 #endif
             // PD_CONTROL BEGIN：桌面用固定对照油门，不把USB电压代入推力拟合
 #if POS_DESKTOP_TEST == 1U
             base_throttle = POS_DESKTOP_BASE;
@@ -990,28 +998,42 @@ else
       gx_control = -gx;
       gy_control = -gy;
       gz_control =  gz;
-			
-			PID_update(&RollRatePID, RollRateTarget, gx_control );//内环RollRate 
-      PID_update(&PitchRatePID, PitchRateTarget, gy_control );//内环PitchRate 
-      PID_update(&YawRatePID, YawRateTarget, gz_control );//内环YawRate 
+#if FLIGHT_CONTROL_MODE == FLIGHT_CONTROL_PID
+			PID_update(&RollRatePID, RollRateTarget, gx_control );
+      PID_update(&PitchRatePID, PitchRateTarget, gy_control );
+      PID_update(&YawRatePID, YawRateTarget, gz_control );
 
       roll_output = RollRatePID.output;
       pitch_output = PitchRatePID.output;
       yaw_output = YawRatePID.output;
+#else
+      const float k21 = 0.0858f, k22 = 0.0138f;
+      const float k31 = 0.0858f, k32 = 0.0138f;
+      const float k41 = 0.0299f, k42 = 0.0110f;
+      const float yaw_error = atan2f(sinf(yaw - yawcontrol), cosf(yaw - yawcontrol));
+      roll_output = -(k21 * (roll - roll_target) + k22 * gx_control) * LQR_OUTPUT_SCALE;
+      pitch_output = -(k31 * (pitch - pitch_target) + k32 * gy_control) * LQR_OUTPUT_SCALE;
+      yaw_output = -(k41 * yaw_error + k42 * gz_control) * LQR_OUTPUT_SCALE;
+#endif
 // PD_CONTROL BEGIN：这次桌面位置计算不加入高度修正
 #if POS_DESKTOP_TEST == 0U
-			PID_update(&HeightPID,height_target,height_current);//外环Height
- /* ============================================================ 
-   *高度环限幅（注意：高度外环限幅之后再给高度内环）
- * ============================================================ */ 
-      if(HeightPID.output > HEIGHT_SPEED_MAX)
-         HeightPID.output = HEIGHT_SPEED_MAX;
-			if(HeightPID.output < -HEIGHT_SPEED_MAX) 
-				 HeightPID.output = -HEIGHT_SPEED_MAX;
-      PID_update(&HeightRatePID,HeightPID.output,height_speed);//内环Height
+#if FLIGHT_CONTROL_MODE == FLIGHT_CONTROL_PID
+            PID_update(&HeightPID,height_target,height_current);
+            if(HeightPID.output > HEIGHT_SPEED_MAX)
+                HeightPID.output = HEIGHT_SPEED_MAX;
+            if(HeightPID.output < -HEIGHT_SPEED_MAX)
+                HeightPID.output = -HEIGHT_SPEED_MAX;
+            PID_update(&HeightRatePID,HeightPID.output,height_speed);
 #else
-      PID_Reset(&HeightPID);
-      PID_Reset(&HeightRatePID);
+            const float k11 = 0.2220f, k12 = 0.3981f;
+            PID_Reset(&HeightPID);
+            PID_Reset(&HeightRatePID);
+            HeightRatePID.output = -(k11 * (height_current - height_target) +
+                                     k12 * height_speed) * LQR_OUTPUT_SCALE;
+#endif
+#else
+            PID_Reset(&HeightPID);
+            PID_Reset(&HeightRatePID);
 #endif
 // PD_CONTROL END
  /* ============================================================ 

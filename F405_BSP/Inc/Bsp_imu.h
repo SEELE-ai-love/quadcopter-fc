@@ -29,6 +29,7 @@ typedef struct
 {
     IMU_AXIS_T accel;
     IMU_AXIS_T gyro;
+    IMU_AXIS_T magn;
 
 } IMU_DATA_T;
 
