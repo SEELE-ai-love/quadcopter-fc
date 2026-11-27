@@ -34,9 +34,9 @@
 | 方法 / Method | 设计主线 / Design | 作用范围 / Scope |
 | --- | --- | --- |
 | **Cascaded PID / 串级控制** | Angle loop → Rate loop → Mixer，结合输出限幅、积分限幅与微分低通 | 当前板端固件 |
-| **LQR / 线性二次型调节器** | Hover model → State feedback → Q/R weighting，统一考虑姿态误差与控制代价 | 离线控制设计对照 |
+| **LQR / 线性二次型调节器** | Hover model → State feedback → 姿态与高度反馈 | 可通过 `FLIGHT_CONTROL_MODE` 切换 |
 
-LQR 以状态反馈方案呈现，不参与当前固件混控。[PID / LQR 设计说明](docs/control/PID_LQR.md)
+PID 与 LQR 使用相同的电机混控接口，可在 [Control_task.c](F405_BSP/Control_task.c) 中选择控制方式。[PID / LQR 设计说明](docs/control/PID_LQR.md)
 
 ### Position Hold / 光流位置控制
 
@@ -88,8 +88,8 @@ flowchart TB
     SNAP --> CTRL
     TOF["STP23L · Height / 测距高度"] --> ALT["Altitude Cascade / 高度串级控制"]
     ALT -. "Mode Gate / 模式选择" .-> CTRL
-    CTRL --> PID["Angle → Rate / 姿态角与角速度双环"]
-    PID --> MIX["Mixer / 混控分配"]
+    CTRL --> CTRLALG["PID / LQR · Control / 控制"]
+    CTRLALG --> MIX["Mixer / 混控分配"]
     MIX --> OUT["Output Gate / 输出门控<br/>Bench Log / 桌面日志 · DShot Driver / 电调驱动"]
 ```
 
@@ -149,6 +149,23 @@ quadcopter-fc/
 图例为一维 KF 与四元数 EKF，属于另一组分析记录，与上面的板端 EKF/Mahony 对照分别展示。
 
 </details>
+
+### Historical PID Tuning / 历史 PID 调参波形
+
+早期使用 VOFA 保存了台架调参时的瞬态响应，包含振荡明显和振荡逐渐衰减的历史片段。这些波形记录了当时的调试过程。
+
+<table>
+  <tr>
+    <th>振荡明显的历史片段</th>
+    <th>振荡逐渐衰减的历史片段</th>
+  </tr>
+  <tr>
+    <td align="center"><a href="docs/media/pid_tuning_oscillation.png"><img src="docs/media/pid_tuning_oscillation.png" width="400" alt="VOFA 历史 PID 调参波形：振荡明显"></a></td>
+    <td align="center"><a href="docs/media/pid_tuning_decay.png"><img src="docs/media/pid_tuning_decay.png" width="400" alt="VOFA 历史 PID 调参波形：振荡逐渐衰减"></a></td>
+  </tr>
+</table>
+
+点击图片查看原图。由于当时的 VOFA 通道映射和完整测试条件未保留，不从这些图片推导定量 PID 性能，也不将它们与其他视频认定为同一轮实验。
 
 ### Thrust–Voltage–Throttle / 动力模型拟合
 
